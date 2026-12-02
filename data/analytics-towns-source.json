@@ -1,0 +1,12 @@
+{
+  "source": "GeoNames",
+  "urls": [
+    "https://download.geonames.org/export/dump/cities500.zip",
+    "https://download.geonames.org/export/dump/admin1CodesASCII.txt"
+  ],
+  "retrievedAt": "2026-12-02T22:33:09.997Z",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "records": 52588,
+  "selection": "US places in cities500; international cities with population >=15000 or national capitals. Primary/ASCII names, region, and approximate centre coordinates only."
+}

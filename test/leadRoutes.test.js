@@ -64,13 +64,14 @@ async function main() {
   const report=createWebsiteAnalytics({now:()=>timestamp,env:{GA4_SERVICE_ACCOUNT_JSON:JSON.stringify({client_email:'fixture@example.invalid',private_key:privateKey.export({format:'pem',type:'pkcs8'})})},fetcher:async(url,init)=>{
     calls++;
     if(url.endsWith('/token')){assert.ok(String(init.body).includes('assertion='));return {ok:true,json:async()=>({access_token:'mock-token'})};}
+    if(url.endsWith(':runReport'))return {ok:true,json:async()=>({rows:[]})};
     assert.equal(url,'https://analyticsdata.googleapis.com/v1beta/properties/566296739:batchRunReports');
     const payload=JSON.parse(init.body);assert.equal(payload.requests.length,4);
     assert.deepEqual(payload.requests[0].dimensionFilter.filter.inListFilter.values,['www.poolauthoritycny.com','poolauthoritycny.com']);
     assert.ok(!JSON.stringify(payload).includes('userId'));return {ok:true,json:async()=>({reports:Array.from({length:4},()=>({rows:[]}))})};
   }});
-  assert.equal((await report(30)).connected,true);await report(30);assert.equal(calls,2);
-  timestamp+=6*60000;await report(30);assert.equal(calls,3);
+  assert.equal((await report(30)).connected,true);await report(30);assert.equal(calls,4);
+  timestamp+=6*60000;await report(30);assert.equal(calls,7);
   console.log('PASS HTTP: authentication, role/tenant access, recipient binding, durable retries, expired-send protection, read-only GA reports and caching. No external mail or Google calls.');
 }
 main().catch(e=>{console.error(e);process.exit(1);});
