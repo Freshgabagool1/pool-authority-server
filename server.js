@@ -1517,6 +1517,8 @@ app.get('/api/knowledge/stats', async (req, res) => {
 // Email Endpoints
 // ============================================================
 
+app.use('/api/leads', require('./lib/leadRoutes').createLeadRoutes({ supabase, authenticateUser, rateLimit }));
+
 // POST /api/send-email — Generic email (used for contracts, water test results)
 app.post('/api/send-email', rateLimit(10, 60000), authenticateUser, async (req, res) => {
   try {

@@ -1,0 +1,666 @@
+{
+  "v2_leads": {
+    "required": [
+      "id",
+      "org_id",
+      "source",
+      "address"
+    ],
+    "properties": {
+      "id": {
+        "default": "gen_random_uuid()",
+        "description": "Note:\nThis is a Primary Key.<pk/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "org_id": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "parcel_id": {
+        "description": "Note:\nThis is a Foreign Key to `v2_pool_parcels.id`.<fk table='v2_pool_parcels' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "source": {
+        "format": "text",
+        "type": "string"
+      },
+      "address": {
+        "format": "text",
+        "type": "string"
+      },
+      "city": {
+        "format": "text",
+        "type": "string"
+      },
+      "state": {
+        "format": "text",
+        "type": "string"
+      },
+      "zip": {
+        "format": "text",
+        "type": "string"
+      },
+      "lat": {
+        "format": "double precision",
+        "type": "number"
+      },
+      "lng": {
+        "format": "double precision",
+        "type": "number"
+      },
+      "owner_name": {
+        "format": "text",
+        "type": "string"
+      },
+      "contact_phone": {
+        "format": "text",
+        "type": "string"
+      },
+      "contact_email": {
+        "format": "text",
+        "type": "string"
+      },
+      "score": {
+        "format": "integer",
+        "type": "integer"
+      },
+      "status": {
+        "default": "new",
+        "format": "text",
+        "type": "string"
+      },
+      "assigned_to": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "notes": {
+        "format": "text",
+        "type": "string"
+      },
+      "metadata": {
+        "format": "jsonb"
+      },
+      "contacted_at": {
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "won_at": {
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "created_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "updated_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "customers": {
+    "required": [
+      "id",
+      "org_id",
+      "name"
+    ],
+    "properties": {
+      "id": {
+        "default": "gen_random_uuid()",
+        "description": "Note:\nThis is a Primary Key.<pk/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "org_id": {
+        "description": "Note:\nThis is a Foreign Key to `organizations.id`.<fk table='organizations' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "name": {
+        "format": "text",
+        "type": "string"
+      },
+      "address": {
+        "format": "text",
+        "type": "string"
+      },
+      "city": {
+        "format": "text",
+        "type": "string"
+      },
+      "state": {
+        "format": "text",
+        "type": "string"
+      },
+      "zip": {
+        "format": "text",
+        "type": "string"
+      },
+      "email": {
+        "format": "text",
+        "type": "string"
+      },
+      "phone": {
+        "format": "text",
+        "type": "string"
+      },
+      "alt_phone": {
+        "format": "text",
+        "type": "string"
+      },
+      "gate_code": {
+        "format": "text",
+        "type": "string"
+      },
+      "pool_type": {
+        "format": "text",
+        "type": "string"
+      },
+      "pool_surface": {
+        "format": "text",
+        "type": "string"
+      },
+      "pool_size": {
+        "format": "text",
+        "type": "string"
+      },
+      "pool_gallons": {
+        "format": "integer",
+        "type": "integer"
+      },
+      "pump_info": {
+        "format": "text",
+        "type": "string"
+      },
+      "filter_info": {
+        "format": "text",
+        "type": "string"
+      },
+      "heater_info": {
+        "format": "text",
+        "type": "string"
+      },
+      "salt_system": {
+        "format": "text",
+        "type": "string"
+      },
+      "cleaner_info": {
+        "format": "text",
+        "type": "string"
+      },
+      "other_equipment": {
+        "format": "text",
+        "type": "string"
+      },
+      "service_rate": {
+        "default": 0,
+        "format": "numeric",
+        "type": "number"
+      },
+      "service_day": {
+        "format": "text",
+        "type": "string"
+      },
+      "service_frequency": {
+        "default": "weekly",
+        "format": "text",
+        "type": "string"
+      },
+      "assigned_tech": {
+        "description": "Note:\nThis is a Foreign Key to `profiles.id`.<fk table='profiles' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "status": {
+        "default": "active",
+        "format": "text",
+        "type": "string"
+      },
+      "notes": {
+        "format": "text",
+        "type": "string"
+      },
+      "tags": {
+        "format": "jsonb"
+      },
+      "latitude": {
+        "format": "numeric",
+        "type": "number"
+      },
+      "longitude": {
+        "format": "numeric",
+        "type": "number"
+      },
+      "created_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "updated_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "water_features": {
+        "format": "jsonb"
+      },
+      "portal_token": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "flags": {
+        "format": "jsonb"
+      },
+      "admin_notes": {
+        "format": "jsonb"
+      }
+    },
+    "type": "object"
+  },
+  "profiles": {
+    "required": [
+      "id",
+      "email",
+      "full_name",
+      "role"
+    ],
+    "properties": {
+      "id": {
+        "description": "Note:\nThis is a Primary Key.<pk/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "org_id": {
+        "description": "Note:\nThis is a Foreign Key to `organizations.id`.<fk table='organizations' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "email": {
+        "format": "text",
+        "type": "string"
+      },
+      "full_name": {
+        "format": "text",
+        "type": "string"
+      },
+      "phone": {
+        "format": "text",
+        "type": "string"
+      },
+      "role": {
+        "default": "tech",
+        "format": "text",
+        "type": "string"
+      },
+      "color": {
+        "default": "#3B82F6",
+        "format": "text",
+        "type": "string"
+      },
+      "pin": {
+        "format": "text",
+        "type": "string"
+      },
+      "is_active": {
+        "default": true,
+        "format": "boolean",
+        "type": "boolean"
+      },
+      "created_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "updated_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "one_time_jobs": {
+    "required": [
+      "id",
+      "org_id",
+      "customer_id",
+      "job_type"
+    ],
+    "properties": {
+      "id": {
+        "default": "gen_random_uuid()",
+        "description": "Note:\nThis is a Primary Key.<pk/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "org_id": {
+        "description": "Note:\nThis is a Foreign Key to `organizations.id`.<fk table='organizations' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "customer_id": {
+        "description": "Note:\nThis is a Foreign Key to `customers.id`.<fk table='customers' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "assigned_tech": {
+        "description": "Note:\nThis is a Foreign Key to `profiles.id`.<fk table='profiles' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "job_type": {
+        "default": "other",
+        "format": "text",
+        "type": "string"
+      },
+      "date": {
+        "format": "date",
+        "type": "string"
+      },
+      "scheduled_time": {
+        "format": "text",
+        "type": "string"
+      },
+      "price": {
+        "default": 0,
+        "format": "numeric",
+        "type": "number"
+      },
+      "status": {
+        "default": "scheduled",
+        "format": "text",
+        "type": "string"
+      },
+      "notes": {
+        "format": "text",
+        "type": "string"
+      },
+      "completion_notes": {
+        "format": "text",
+        "type": "string"
+      },
+      "chemicals_used": {
+        "format": "jsonb"
+      },
+      "items_used": {
+        "format": "jsonb"
+      },
+      "completed_at": {
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "created_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "updated_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "quotes": {
+    "required": [
+      "id",
+      "org_id",
+      "quote_date"
+    ],
+    "properties": {
+      "id": {
+        "default": "gen_random_uuid()",
+        "description": "Note:\nThis is a Primary Key.<pk/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "org_id": {
+        "description": "Note:\nThis is a Foreign Key to `organizations.id`.<fk table='organizations' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "customer_id": {
+        "description": "Note:\nThis is a Foreign Key to `customers.id`.<fk table='customers' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "customer_name": {
+        "format": "text",
+        "type": "string"
+      },
+      "customer_email": {
+        "format": "text",
+        "type": "string"
+      },
+      "customer_phone": {
+        "format": "text",
+        "type": "string"
+      },
+      "customer_address": {
+        "format": "text",
+        "type": "string"
+      },
+      "quote_number": {
+        "format": "text",
+        "type": "string"
+      },
+      "quote_date": {
+        "default": "CURRENT_DATE",
+        "format": "date",
+        "type": "string"
+      },
+      "valid_until": {
+        "format": "date",
+        "type": "string"
+      },
+      "line_items": {
+        "format": "jsonb"
+      },
+      "subtotal": {
+        "default": 0,
+        "format": "numeric",
+        "type": "number"
+      },
+      "tax_rate": {
+        "default": 0,
+        "format": "numeric",
+        "type": "number"
+      },
+      "tax_amount": {
+        "default": 0,
+        "format": "numeric",
+        "type": "number"
+      },
+      "total": {
+        "default": 0,
+        "format": "numeric",
+        "type": "number"
+      },
+      "status": {
+        "default": "draft",
+        "format": "text",
+        "type": "string"
+      },
+      "notes": {
+        "format": "text",
+        "type": "string"
+      },
+      "converted_invoice_id": {
+        "description": "Note:\nThis is a Foreign Key to `invoices.id`.<fk table='invoices' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "created_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "updated_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "customer_communications": {
+    "description": "Unified CRM communication history. Quo webhook events are idempotent by provider/external_event_id.",
+    "required": [
+      "id",
+      "org_id",
+      "provider",
+      "channel",
+      "direction",
+      "requires_follow_up",
+      "follow_up_status",
+      "occurred_at",
+      "metadata",
+      "created_at",
+      "updated_at"
+    ],
+    "properties": {
+      "id": {
+        "default": "gen_random_uuid()",
+        "description": "Note:\nThis is a Primary Key.<pk/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "org_id": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "customer_id": {
+        "description": "Note:\nThis is a Foreign Key to `customers.id`.<fk table='customers' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "lead_id": {
+        "description": "Note:\nThis is a Foreign Key to `v2_leads.id`.<fk table='v2_leads' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "provider": {
+        "default": "manual",
+        "format": "text",
+        "type": "string"
+      },
+      "external_event_id": {
+        "format": "text",
+        "type": "string"
+      },
+      "external_activity_id": {
+        "format": "text",
+        "type": "string"
+      },
+      "external_conversation_id": {
+        "format": "text",
+        "type": "string"
+      },
+      "external_contact_id": {
+        "format": "text",
+        "type": "string"
+      },
+      "channel": {
+        "format": "text",
+        "type": "string"
+      },
+      "direction": {
+        "default": "internal",
+        "format": "text",
+        "type": "string"
+      },
+      "status": {
+        "format": "text",
+        "type": "string"
+      },
+      "from_address": {
+        "format": "text",
+        "type": "string"
+      },
+      "to_address": {
+        "format": "text",
+        "type": "string"
+      },
+      "phone_normalized": {
+        "format": "text",
+        "type": "string"
+      },
+      "subject": {
+        "format": "text",
+        "type": "string"
+      },
+      "body": {
+        "format": "text",
+        "type": "string"
+      },
+      "summary": {
+        "format": "text",
+        "type": "string"
+      },
+      "transcript": {
+        "format": "text",
+        "type": "string"
+      },
+      "recording_url": {
+        "format": "text",
+        "type": "string"
+      },
+      "duration_seconds": {
+        "format": "integer",
+        "type": "integer"
+      },
+      "requires_follow_up": {
+        "default": false,
+        "format": "boolean",
+        "type": "boolean"
+      },
+      "follow_up_due_at": {
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "follow_up_status": {
+        "default": "none",
+        "format": "text",
+        "type": "string"
+      },
+      "follow_up_note": {
+        "format": "text",
+        "type": "string"
+      },
+      "assigned_to": {
+        "description": "Note:\nThis is a Foreign Key to `profiles.id`.<fk table='profiles' column='id'/>",
+        "format": "uuid",
+        "type": "string"
+      },
+      "performed_by": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "occurred_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "metadata": {
+        "format": "jsonb"
+      },
+      "created_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      },
+      "updated_at": {
+        "default": "now()",
+        "format": "timestamp with time zone",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  }
+}
