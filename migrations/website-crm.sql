@@ -239,7 +239,7 @@ alter table public.v2_leads
 create or replace function public.crm_lead_action(p_lead_id uuid,p_action text,p_data jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare l public.v2_leads%rowtype; actor public.profiles%rowtype; c public.customers%rowtype;
- new_id uuid; summary text; channel text; t timestamptz; price numeric; job_day date; detail jsonb;
+ new_id uuid; summary text; channel text; t timestamptz; price numeric; job_day date; detail jsonb; job_tech uuid;
 begin
  select * into actor from public.profiles where id=auth.uid();
  if actor.id is null or actor.org_id is null or actor.role not in ('admin','owner') or actor.is_active is false then raise exception 'Administrator access required'; end if;
@@ -319,9 +319,11 @@ begin
   job_day=(p_data->>'date')::date;
   if job_day < (now() at time zone 'America/New_York')::date then raise exception 'Choose today or a future job date'; end if;
   if coalesce(p_data->>'time','')<>'' and p_data->>'time' !~ '^([01]\d|2[0-3]):[0-5]\d$' then raise exception 'Invalid time'; end if;
-  if l.assigned_to is not null and not exists(select 1 from public.profiles where id=l.assigned_to and org_id=actor.org_id and is_active is not false) then raise exception 'Choose an active team member'; end if;
+  -- Older clients omit job_assigned_to and keep their original scheduling behavior.
+  job_tech=case when p_data ? 'job_assigned_to' then nullif(p_data->>'job_assigned_to','')::uuid else l.assigned_to end;
+  if job_tech is not null and not exists(select 1 from public.profiles where id=job_tech and org_id=actor.org_id and is_active is not false) then raise exception 'Choose an active team member'; end if;
   insert into public.one_time_jobs(org_id,customer_id,assigned_tech,job_type,date,scheduled_time,price,status,notes)
-   values(actor.org_id,l.customer_id,l.assigned_to,case l.requested_service when 'Pool opening' then 'opening' when 'Pool closing' then 'closing' else 'other' end,
+   values(actor.org_id,l.customer_id,job_tech,case l.requested_service when 'Pool opening' then 'opening' when 'Pool closing' then 'closing' else 'other' end,
     job_day,coalesce(p_data->>'time',''),l.approved_price,'scheduled',coalesce(l.requested_service,'Pool service')||' — website lead '||l.id||chr(10)||coalesce(l.original_message,l.notes,'')||chr(10)||'Customer approval: '||l.approval_note) returning id into new_id;
   update public.v2_leads set job_id=new_id,status='won',won_at=coalesce(won_at,now()),next_follow_up_at=null,updated_at=now() where id=l.id;
   summary='Scheduled approved work for '||job_day||' at $'||l.approved_price;

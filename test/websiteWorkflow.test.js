@@ -70,9 +70,11 @@ async function main() {
   await assert.rejects(action('approve',{price:'425',note:''}),/Record/);
   await action('approve',{price:'450.00',note:'Synthetic approval recorded by phone for the agreed scope.'});
   await assert.rejects(action('schedule',{date:'2020-01-01'}),/future/);
-  lead=await action('schedule',{date:'2099-05-02',time:'09:30'});
+  await assert.rejects(action('schedule',{date:'2099-05-02',job_assigned_to:other}),/active team member/);
+  lead=await action('schedule',{date:'2099-05-02',time:'09:30',job_assigned_to:tech});
   const again=await action('schedule',{date:'2099-05-03',time:'10:00'});assert.equal(lead.job_id,again.job_id);
   const job=(await db.query('select * from one_time_jobs where id=$1',[lead.job_id])).rows[0];
+  assert.equal(job.assigned_tech,tech); assert.equal(lead.assigned_to,admin);
   assert.equal(new Date(job.date).toISOString().slice(0,10),'2099-05-02');assert.equal(Number(job.price),450);assert.equal(job.job_type,'opening');
   assert.equal((await db.query('select count(*)::int from one_time_jobs')).rows[0].count,1);
   await assert.rejects(action('approve',{price:'500',note:'Changed after job'}),/already linked/);

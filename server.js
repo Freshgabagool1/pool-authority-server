@@ -96,6 +96,7 @@ const isPublicPaymentNavigation = (req) => ['GET', 'HEAD'].includes(req.method) 
   /^\/[A-Za-z0-9]{8}\/?$/.test(req.path) ||
   /^\/pay\/[A-Za-z0-9]{8}\/?$/.test(req.path) ||
   /^\/pay\/invoice\/plink_[A-Za-z0-9]+\/?$/.test(req.path) ||
+  /^\/service-photo\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/i.test(req.path) ||
   /^\/payment-(success|cancelled)\/?$/.test(req.path)
 );
 app.use((req, res, next) => isPublicPaymentNavigation(req) ? next() : apiCors(req, res, next));
@@ -452,23 +453,25 @@ const categorizeChemicalCategory = (description) => {
 
 const detectPool360Unit = (description, unitOfMeasure) => {
   const desc = description.toUpperCase();
+    const caseCount = ['CS', 'BX', 'PK'].includes(unitOfMeasure)
+      ? Number(desc.match(/(\d+)\s*\/\s*(?:CS|CASE|BX|BOX)\b/)?.[1] || 1) : 1;
   const multiLbMatch = desc.match(/(\d+)\s*X\s*(\d+\.?\d*)\s*(?:LB|#)/);
   if (multiLbMatch) return { unit: 'lbs', conversionFactor: parseInt(multiLbMatch[1]) * parseFloat(multiLbMatch[2]) };
-  const weightMatch = desc.match(/(\d+)\s*(?:LB|#)/);
-  if (weightMatch) return { unit: 'lbs', conversionFactor: parseInt(weightMatch[1]) };
+  const weightMatch = desc.match(/(\d+(?:\.\d+)?)\s*(?:LB|#)/);
+  if (weightMatch) return { unit: 'lbs', conversionFactor: parseFloat(weightMatch[1]) * caseCount };
   const multiGalMatch = desc.match(/(\d+)\s*X\s*(\d+\.?\d*)\s*GAL/);
   if (multiGalMatch) return { unit: 'gal', conversionFactor: parseInt(multiGalMatch[1]) * parseFloat(multiGalMatch[2]) };
   // Slash-separated gallons: "6/1GAL", "4/1GAL", "2/2.5GAL"
   const slashGal = desc.match(/(\d+)\s*\/\s*(\d+(?:\.\d+)?)\s*GAL/i);
   if (slashGal) return { unit: 'gal', conversionFactor: parseInt(slashGal[1]) * parseFloat(slashGal[2]) };
   const galMatch = desc.match(/(\d+\.?\d*)\s*GAL/);
-  if (galMatch) return { unit: 'gal', conversionFactor: parseFloat(galMatch[1]) };
+  if (galMatch) return { unit: 'gal', conversionFactor: parseFloat(galMatch[1]) * caseCount };
   const multiQtMatch = desc.match(/(\d+)\s*X\s*(\d+)\s*QT/);
   if (multiQtMatch) return { unit: 'oz', conversionFactor: parseInt(multiQtMatch[1]) * parseInt(multiQtMatch[2]) * 32 };
   const qtMatch = desc.match(/(\d+)\s*QT/);
-  if (qtMatch) return { unit: 'oz', conversionFactor: parseInt(qtMatch[1]) * 32 };
+  if (qtMatch) return { unit: 'oz', conversionFactor: parseInt(qtMatch[1]) * 32 * caseCount };
   const ozMatch = desc.match(/(\d+\.?\d*)\s*OZ/);
-  if (ozMatch) return { unit: 'oz', conversionFactor: parseFloat(ozMatch[1]) };
+  if (ozMatch) return { unit: 'oz', conversionFactor: parseFloat(ozMatch[1]) * caseCount };
   if (unitOfMeasure === 'GL') return { unit: 'gal', conversionFactor: 1 };
   if (unitOfMeasure === 'BG' || unitOfMeasure === 'BK' || unitOfMeasure === 'PL') return { unit: 'lbs', conversionFactor: 1 };
   if (unitOfMeasure === 'DZ') return { unit: 'each', conversionFactor: 12 };
@@ -510,7 +513,7 @@ const categorizeByProductCode = (productCode) => {
 
 const buildPool360Item = (productCode, catalogInfo, description, uomMatch, savedMapping) => {
   const fullText = (catalogInfo + ' ' + description).trim();
-  const codeType = categorizeByProductCode(productCode);
+  const codeType = productCode === '*GLI-SAFETY' ? 'equipment' : categorizeByProductCode(productCode);
   const autoType = savedMapping?.itemType || codeType || categorizePool360Item(fullText);
   const autoUnit = detectPool360Unit(fullText, uomMatch[1]);
   return {
@@ -525,9 +528,9 @@ const buildPool360Item = (productCode, catalogInfo, description, uomMatch, saved
     backOrder: parseInt(uomMatch[5]),
     unitPrice: parseFloat(uomMatch[6]),
     totalPrice: parseFloat(uomMatch[7]),
-    itemName: savedMapping?.itemName || description || catalogInfo || `Product ${productCode}`,
+    itemName: savedMapping?.itemName || (productCode === '*GLI-SAFETY' ? 'Safety cover ' + catalogInfo : description || catalogInfo || `Product ${productCode}`),
     itemType: autoType,
-    inventoryType: autoType === 'equipment' ? 'equipment' : categorizeWearSubtype(fullText),
+    inventoryType: ['equipment','part','supply'].includes(autoType) ? autoType : categorizeWearSubtype(fullText),
     usageUnit: savedMapping?.usageUnit || autoUnit.unit,
     conversionFactor: savedMapping?.conversionFactor || autoUnit.conversionFactor,
     category: savedMapping?.category || (autoType === 'chemical' ? categorizeChemicalCategory(fullText) : ''),
@@ -575,7 +578,7 @@ const parsePdfBuffer = async (buffer) => {
 const parsePool360Rows = (allRows, savedMappings) => {
   const items = [];
   // Flexible product code: line# then PREFIX-DIGITS-DIGITS
-  const productRe = /(\d+)\s+([A-Z][A-Z0-9]*-\d+-\d+)/;
+  const productRe = /^\s*(\d+)\s+([A-Z][A-Z0-9]*-\d+-\d+|\*[A-Z][A-Z0-9-]+)/;
   // Expanded UOM codes
   const uomCodes = 'EA|CS|BX|BG|PL|BK|GL|DZ|CT|RL|PR|ST|PK|JR|DR|TB|BT|CN|PC|SF|LF|HD|KT';
   // Primary: UOM + open + ordered + shipped + backorder + unitPrice + totalPrice
@@ -621,7 +624,7 @@ const parsePool360Rows = (allRows, savedMappings) => {
 
     // Extract catalog info: text between product code and UOM code
     const codeEnd = uomRow.indexOf(productMatch[2]) + productMatch[2].length;
-    const uomStart = uomRow.indexOf(uomMatch[1], codeEnd);
+    const uomStart = uomRow.indexOf(uomMatch[0], codeEnd);
     const catalogInfo = (uomStart > codeEnd) ? uomRow.substring(codeEnd, uomStart).trim() : '';
 
     // Description from subsequent row(s)
@@ -641,6 +644,27 @@ const parsePool360Rows = (allRows, savedMappings) => {
   }
   return items;
 };
+
+// The report link remains valid while the customer's private photo exists.
+// Each request obtains a short-lived storage URL without exposing a portal credential.
+app.get('/service-photo/:id/:secret', async (req, res) => {
+  const { id, secret } = req.params;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuid.test(id) || !uuid.test(secret)) return res.sendStatus(404);
+  res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' });
+  try {
+    const { data, error } = await supabase.from('photos')
+      .select('org_id,customer_id,service_id,file_path,photo_type').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!data || !['job', 'service'].includes(data.photo_type) ||
+        data.file_path !== [data.org_id, data.customer_id, data.service_id, secret + '.jpg'].join('/')) return res.sendStatus(404);
+    const signed = await supabase.storage.from('photos').createSignedUrl(data.file_path, 300);
+    if (signed.error) throw signed.error;
+    return res.redirect(302, signed.data.signedUrl);
+  } catch {
+    return res.sendStatus(503);
+  }
+});
 
 // POST /api/process-pool360 — Auto-import endpoint
 app.post('/api/process-pool360', async (req, res) => {
@@ -686,8 +710,7 @@ app.post('/api/process-pool360', async (req, res) => {
 
     if (parsedItems.length === 0) {
       console.log(`Pool360: extracted ${allRows.length} text rows but found 0 line items`);
-      if (allRows.length > 0) console.log('Pool360 first 5 rows:', allRows.slice(0, 5));
-      return res.json({ success: true, message: `No line items found in PDF (${allRows.length} text rows extracted)`, imported: { chemicals: 0, wearItems: 0 }, debugRowCount: allRows.length });
+      return res.status(422).json({ success: false, review: true, error: 'No shipped product lines could be read. Review this PDF before changing inventory.' });
     }
 
     // Date gate: only auto-import orders from 2026 onwards
@@ -710,127 +733,26 @@ app.post('/api/process-pool360', async (req, res) => {
     // for the prior order merely because it contains the same SKUs and quantities.
     const orderStr = `${allRows.slice(0, 30).join('|')}::${parsedItems.map(i => `${i.productCode}:${i.shippedQty}:${i.totalPrice}`).sort().join('|')}`;
     const hashKey = 'p360_' + crypto.createHash('sha256').update(orderStr).digest('hex').slice(0, 12);
-    const existingImport = importHistory.find(h => h.hash === hashKey);
+    // Older releases skipped custom SKUs. Recognize their previous receipt hash on replay.
+    const legacyItems = parsedItems.filter(item => !item.productCode.startsWith('*'));
+    const legacyStr = `${allRows.slice(0, 30).join('|')}::${legacyItems.map(i => `${i.productCode}:${i.shippedQty}:${i.totalPrice}`).sort().join('|')}`;
+    const legacyHash = 'p360_' + crypto.createHash('sha256').update(legacyStr).digest('hex').slice(0, 12);
+    const existingImport = importHistory.find(h => h.hash === hashKey || (legacyItems.length && h.hash === legacyHash));
     if (existingImport) {
       return res.json({ success: true, skipped: true, message: `Already imported on ${existingImport.date} (${existingImport.itemCount} items)`, imported: { chemicals: 0, wearItems: 0 } });
     }
 
-    // Categorize and import
-    let chemCount = 0, wearCount = 0;
-
-    // Fetch existing inventory (default to [] to prevent null pointer)
-    const { data: existingChemicals_ } = await supabase
-      .from('chemical_inventory')
-      .select('*')
-      .eq('org_id', orgId);
-    const existingChemicals = existingChemicals_ || [];
-
-    const { data: existingWearItems_ } = await supabase
-      .from('wear_items')
-      .select('*')
-      .eq('org_id', orgId);
-    const existingWearItems = existingWearItems_ || [];
-
-    for (const item of parsedItems) {
-      const itemType = item.itemType;
-      const itemName = item.itemName;
-      const conversionFactor = item.conversionFactor;
-
-      if (itemType === 'chemical') {
-        const actualQty = item.shippedQty * conversionFactor;
-        const costPerUnit = conversionFactor > 1 ? item.unitPrice / conversionFactor : item.unitPrice;
-        const usageUnit = item.usageUnit;
-
-        const existing = (existingChemicals || []).find(c =>
-          c.name.toLowerCase() === itemName.toLowerCase()
-        );
-
-        if (existing) {
-          existing.quantity = (existing.quantity || 0) + actualQty;
-          await supabase.from('chemical_inventory').update({
-            quantity: existing.quantity,
-            cost_per_unit: costPerUnit,
-          }).eq('id', existing.id);
-        } else {
-          const { data: inserted } = await supabase.from('chemical_inventory').insert({
-            org_id: orgId,
-            name: itemName,
-            category: item.category || '',
-            quantity: actualQty,
-            unit: usageUnit,
-            cost_per_unit: costPerUnit,
-            supplier: 'Pool360/SCP',
-          }).select().single();
-          // Track newly inserted item so same-named items later in this loop don't duplicate
-          if (inserted) existingChemicals.push(inserted);
-        }
-        chemCount++;
-      } else {
-        // Calculate actual quantity for wear items (cases/packs expand to individual units)
-        const actualWearQty = item.shippedQty * conversionFactor;
-        const wearCostPerUnit = conversionFactor > 1 ? item.unitPrice / conversionFactor : item.unitPrice;
-
-        const existingWear = (existingWearItems || []).find(w =>
-          w.name.toLowerCase() === itemName.toLowerCase()
-        );
-        if (existingWear) {
-          const existingStock = existingWear.stock_quantity || 0;
-          existingWear.stock_quantity = existingStock + actualWearQty;
-          let { error: wearUpdateError } = await supabase.from('wear_items').update({
-            price: wearCostPerUnit,
-            stock_quantity: existingWear.stock_quantity,
-            description: `Pool360: ${item.productCode} | ${actualWearQty} ${item.usageUnit}`,
-            item_type: item.inventoryType,
-            unit: item.usageUnit || 'each',
-            product_code: item.productCode,
-            supplier: 'Pool360/SCP',
-          }).eq('id', existingWear.id);
-          if (wearUpdateError && /item_type|product_code|wear_items.*unit|wear_items.*supplier|schema cache/i.test(wearUpdateError.message || '')) {
-            ({ error: wearUpdateError } = await supabase.from('wear_items').update({
-              price: wearCostPerUnit, stock_quantity: existingWear.stock_quantity,
-              description: `Pool360: ${item.productCode} | ${actualWearQty} ${item.usageUnit}`,
-            }).eq('id', existingWear.id));
-          }
-          if (wearUpdateError) throw wearUpdateError;
-        } else {
-          const extendedWearRow = {
-            org_id: orgId,
-            name: itemName,
-            price: wearCostPerUnit,
-            stock_quantity: actualWearQty,
-            description: `Pool360: ${item.productCode} | ${actualWearQty} ${item.usageUnit}`,
-            item_type: item.inventoryType,
-            unit: item.usageUnit || 'each',
-            product_code: item.productCode,
-            supplier: 'Pool360/SCP',
-          };
-          let { data: insertedWear, error: wearInsertError } = await supabase.from('wear_items').insert(extendedWearRow).select().single();
-          if (wearInsertError && /item_type|product_code|wear_items.*unit|wear_items.*supplier|schema cache/i.test(wearInsertError.message || '')) {
-            const { item_type, unit, product_code, supplier, ...legacyWearRow } = extendedWearRow;
-            ({ data: insertedWear, error: wearInsertError } = await supabase.from('wear_items').insert(legacyWearRow).select().single());
-          }
-          if (wearInsertError) throw wearInsertError;
-          if (insertedWear) existingWearItems.push(insertedWear);
-        }
-        wearCount++;
-      }
-    }
-
-    // Record import in history to prevent future duplicates
-    const newHistory = [...importHistory, { hash: hashKey, date: new Date().toISOString(), itemCount: parsedItems.length }];
-    // Re-read immediately before the settings write so a payment webhook or frontend
-    // settings change that landed during PDF parsing is not overwritten by this import.
-    const { data: latestOrg } = await supabase.from('organizations').select('settings').eq('id', orgId).single();
-    await supabase.from('organizations').update({
-      settings: { ...(latestOrg?.settings || org.settings || {}), pool360ImportHistory: newHistory },
-    }).eq('id', orgId);
-
-    res.json({
-      success: true,
-      message: `Imported ${chemCount} chemical(s) and ${wearCount} wear item(s)`,
-      imported: { chemicals: chemCount, wearItems: wearCount },
-      totalParsed: parsedItems.length,
+    const lines = parsedItems.filter(item => item.shippedQty > 0 && !/\bdeposit\b/i.test(item.catalogInfo + ' ' + item.description)).map(item => ({
+      name: item.itemName, chemical: item.itemType === 'chemical', category: item.category || '',
+      type: item.inventoryType, code: item.productCode, unit: item.usageUnit || 'each',
+      quantity: item.shippedQty * item.conversionFactor, cost: item.unitPrice / item.conversionFactor
+    }));
+    if (!lines.length) return res.status(422).json({ review: true, error: 'No positive shipped quantities. Review returns and credits manually.' });
+    const { data: result, error: importError } = await supabase.rpc('apply_pool360_receipt', {
+      p_org: orgId, p_hash: hashKey, p_lines: lines
     });
+    if (importError) throw importError;
+    return res.json({ success: true, ...result, message: result.skipped ? 'Already imported' : 'Inventory updated', totalParsed: parsedItems.length });
 
   } catch (error) {
     console.error('Pool360 auto-import error:', error);
@@ -1597,6 +1519,9 @@ app.post('/send-weekly-update', rateLimit(10, 60000), authenticateUser, async (r
     let bodyHtml = ensurePaymentButton(textToHtml(body), paymentLink);
 
     bodyHtml += buildPhotosHtml(data?.photo_urls);
+    if (/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(data?.portal_token || '')) {
+      bodyHtml += '<p><a href="https://pool-authority.vercel.app/?portal=' + data.portal_token + '">View your pool service history</a></p>';
+    }
     const htmlBody = buildEmailHtml(bodyHtml, companySettings);
     await sendEmail(to, subject, htmlBody, companyName);
     res.json({ success: true, message: `Email sent to ${to}` });
