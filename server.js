@@ -108,6 +108,8 @@ app.use((req, res, next) => isPublicPaymentNavigation(req) ? next() : apiCors(re
 app.post('/api/webhook', express.raw({ type: 'application/json' }), handleStripeWebhook);
 // Resend delivery events (bounces, spam complaints, delays). Raw body for signature checks.
 app.post('/api/webhooks/resend', express.raw({ type: 'application/json' }), handleResendWebhook);
+const quoOffice = require('./lib/quoOffice').createOffice(supabase);
+app.post('/api/webhooks/quo', express.raw({ type: 'application/json', limit: '2mb' }), require('./lib/quo').handler(supabase, quoOffice));
 
 app.use(express.json({ limit: '10mb' }));
 
@@ -1441,7 +1443,7 @@ app.get('/api/knowledge/stats', async (req, res) => {
 // ============================================================
 
 app.use('/api/issued-billing', createIssuedBillingRoutes({ db: supabase, stripe, authenticateUser, publicPayBase }));
-app.use('/api/leads', require('./lib/leadRoutes').createLeadRoutes({ supabase, authenticateUser, rateLimit }));
+app.use('/api/leads', require('./lib/leadRoutes').createLeadRoutes({ supabase, authenticateUser, rateLimit, quoOffice }));
 
 // POST /api/send-email — Generic email (used for contracts, water test results)
 app.post('/api/send-email', rateLimit(10, 60000), authenticateUser, async (req, res) => {
