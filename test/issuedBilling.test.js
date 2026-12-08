@@ -335,9 +335,21 @@ async function run() {
     await assert.rejects(pg.query('select * from billing_operations'));
     await assert.rejects(pg.query("select issued_billing_write($1,$2,$3,'test','credit','[]','[]','{}')", [org, user, customer]));
     await pg.exec('reset role');
+    // The earlier snapshot was replaced. Cross-check its per-invoice history
+    // against the invoice count recorded on the original Stripe link.
+    const earlier = 'plink_earlier';
+    links.set(earlier, { ...links.get(old), id: earlier, metadata: {
+      ...links.get(old).metadata, invoiceNumber: 'STMT-earlier', description: 'Account statement (4 invoices)'
+    } });
+    await pg.query("update invoices set metadata=jsonb_set(metadata, '{statementSessions}', (metadata->'statementSessions') || $1::jsonb) where customer_id=$2", [JSON.stringify({ [earlier]: true }), customer]);
     const all = asMembers(newAmounts),
       version = (await post('preview', all)).data.version;
     assert.equal((await post('verify', all)).status, 409);
+    const unconfirmed = await post('replace', all, { version });
+    assert.match(unconfirmed.data.error, /history and Stripe invoice count/);
+    assert(links.get(earlier).active && links.get(old).active);
+    assert.equal(created, 0);
+    links.get(earlier).metadata.description = 'Account statement (3 invoices)';
     assert.equal((await post('preview', [{
       ...all[0],
       snapshot: {
@@ -377,6 +389,7 @@ async function run() {
       version: reviewed
     });
     assert.equal(ready.status, 200, JSON.stringify(ready));
+    assert.equal(links.get(earlier).active, false);
     const repeated = await post('replace', all, {
       version
     });
