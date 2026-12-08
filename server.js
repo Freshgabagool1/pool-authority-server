@@ -1891,7 +1891,7 @@ async function resolveInvoiceDestination(paymentLinkId) {
     if (!supabase) return { kind: 'unavailable' };
     const meta = anchor.metadata || {};
     if (meta.customerId) {
-      const { data, error } = await supabase.from('billing_operations').select('state').eq('customer_id',meta.customerId).eq('kind','statement').in('state',['pending','ready','retiring']).contains('prior_links',[paymentLinkId]).limit(1);
+      const { data, error } = await supabase.from('billing_operations').select('state').eq('customer_id',meta.customerId).eq('kind','statement').in('state',['pending','ready','retiring']).contains('prior_links', JSON.stringify([paymentLinkId])).limit(1);
       if (error) throw error;
       if (data?.length) return { kind: data[0].state === 'ready' ? 'superseded' : 'updating' };
     }
