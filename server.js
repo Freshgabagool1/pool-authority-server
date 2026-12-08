@@ -13,6 +13,7 @@ const OpenAI = require('openai').default || require('openai');
 const mammoth = require('mammoth');
 const XLSX = require('xlsx');
 const JSZip = require('jszip');
+const { createIssuedBillingRoutes, individualCheckoutGuard, candidateDestination, retireChangedStatements } = require('./lib/issuedBilling');
 const { settleCheckoutSession, markReceiptSent } = require('./lib/settlePayment');
 
 const app = express();
@@ -1439,16 +1440,18 @@ app.get('/api/knowledge/stats', async (req, res) => {
 // Email Endpoints
 // ============================================================
 
+app.use('/api/issued-billing', createIssuedBillingRoutes({ db: supabase, stripe, authenticateUser, publicPayBase }));
 app.use('/api/leads', require('./lib/leadRoutes').createLeadRoutes({ supabase, authenticateUser, rateLimit }));
 
 // POST /api/send-email — Generic email (used for contracts, water test results)
 app.post('/api/send-email', rateLimit(10, 60000), authenticateUser, async (req, res) => {
   try {
-    const { to, subject, html, from } = req.body;
+    const { to, subject, html, from, attachment } = req.body;
     if (!to || !subject || !html) {
       return res.status(400).json({ error: 'Missing required fields: to, subject, html' });
     }
-    await sendEmail(to, subject, html, from);
+    if (attachment && (attachment.filename !== 'Account-statement.pdf' || typeof attachment.content !== 'string' || !attachment.content.startsWith('JVBERi0') || attachment.content.length > 8000000)) return res.status(400).json({error:'Invalid statement PDF'});
+    await sendEmail(to, subject, html, from, attachment ? [attachment] : undefined);
     res.json({ success: true, message: `Email sent to ${to}` });
   } catch (error) {
     console.error('Send email error:', error.message);
@@ -1597,6 +1600,7 @@ app.post('/api/create-checkout-session', authenticateUser, async (req, res) => {
       return res.status(400).json({ error: 'Valid amount is required (between $0.50 and $999,999)' });
     }
 
+    const guarded = (invoiceId || invoiceNumber) && await individualCheckoutGuard(supabase, req.body, req.user.id);
     // Use Stripe Payment Links (never expire) instead of Checkout Sessions (24h max)
     const unitAmount = Math.round((parsedAmount + Number.EPSILON) * 100); // Safe cent conversion
 
@@ -1651,12 +1655,13 @@ app.post('/api/create-checkout-session', authenticateUser, async (req, res) => {
       }
     }
     // 2. Also update invoices table if invoice row exists (best effort)
-    if (supabase && invoiceNumber) {
-      supabase.from('invoices')
-        .update({ stripe_payment_link: shortUrl, stripe_invoice_id: paymentLink.id })
-        .eq('invoice_number', invoiceNumber)
-        .then(() => {})
-        .catch(e => console.error('Invoice link update error:', e));
+    if (guarded) {
+      const saved = await supabase.from('invoices').update({stripe_payment_link:shortUrl,stripe_invoice_id:paymentLink.id})
+        .eq('org_id',guarded.org).eq('id',guarded.id).select('id').single();
+      if (saved.error) {
+        await stripe.paymentLinks.update(paymentLink.id,{active:false});
+        throw new Error('Could not confirm the invoice checkout.');
+      }
     }
 
     // Store session info
@@ -1755,6 +1760,7 @@ app.post('/api/create-payment-link', authenticateUser, async (req, res) => {
       return res.status(400).json({ error: 'Valid amount is required (must be between $0.01 and $999,999.99)' });
     }
 
+    const guarded = (invoiceId || invoiceNumber) && await individualCheckoutGuard(supabase, req.body, req.user.id);
     // First create a price
     const price = await stripe.prices.create({
       currency: 'usd',
@@ -1816,11 +1822,11 @@ app.post('/api/create-payment-link', authenticateUser, async (req, res) => {
     // For existing invoices, make the new destination durable before retiring the old
     // Stripe link. This removes the failure window where an email could be sent with a
     // replacement link but the browser closed before the frontend persisted it.
-    if (supabase && invoiceId && /^[0-9a-f-]{36}$/i.test(invoiceId)) {
+    if (guarded) {
       const { error: invoiceLinkError } = await supabase
         .from('invoices')
         .update({ stripe_invoice_id: paymentLink.id, stripe_payment_link: permanentUrl })
-        .eq('id', invoiceId);
+        .eq('id', guarded.id).eq('org_id', guarded.org).select('id').single();
       if (invoiceLinkError) {
         await stripe.paymentLinks.update(paymentLink.id, { active: false }).catch(() => {});
         throw new Error(`Could not save replacement payment link: ${invoiceLinkError.message}`);
@@ -1842,6 +1848,7 @@ app.post('/api/create-payment-link', authenticateUser, async (req, res) => {
 
   } catch (error) {
     console.error('Error creating payment link:', error);
+    if (error.review) return res.status(409).json({ error: error.message });
     const safeMessage = process.env.NODE_ENV === 'production' ? 'Failed to create payment link' : error.message;
     res.status(500).json({
       error: 'Failed to create payment link',
@@ -1863,6 +1870,7 @@ const sendDestination = (res, dest) => {
     res.set('Retry-After', '5');
     return res.status(503).send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payment page temporarily unavailable</title></head><body style="font-family:Arial,sans-serif;padding:32px;max-width:520px;margin:auto"><h1>Please try again</h1><p>We could not reach the payment service right now. This does not mean your invoice has expired. No payment was submitted by this page.</p><p><a href="" style="display:inline-block;padding:16px;background:#2563eb;color:white">Retry payment page</a></p><p>If this continues, contact Pool Authority and tell us you saw a temporary payment-page error.</p></body></html>');
   }
+  if (dest.kind === 'superseded') return res.status(410).send('This statement has been replaced. Please use the updated statement from Pool Authority.');
   if (dest.kind === 'updating') return res.status(409).send('This payment link is being updated. Please contact Pool Authority for assistance.');
   return res.status(404).send('Payment link not found. Please contact Pool Authority for assistance.');
 };
@@ -1878,9 +1886,15 @@ async function resolveInvoiceDestination(paymentLinkId) {
     // Supabase response time. Paid links and links superseded after an invoice edit
     // are deactivated, so those uncommon cases continue through the database lookup
     // below to show "paid" or locate the replacement destination.
+    if (anchor.active && anchor.metadata?.operationKey) return await candidateDestination(supabase, anchor);
     if (anchor.active && anchor.url) return { kind: 'redirect', url: anchor.url };
     if (!supabase) return { kind: 'unavailable' };
     const meta = anchor.metadata || {};
+    if (meta.customerId) {
+      const { data, error } = await supabase.from('billing_operations').select('state').eq('customer_id',meta.customerId).eq('kind','statement').in('state',['pending','ready','retiring']).contains('prior_links',[paymentLinkId]).limit(1);
+      if (error) throw error;
+      if (data?.length) return { kind: data[0].state === 'ready' ? 'superseded' : 'updating' };
+    }
     let rows = [];
 
     // First match every invoice that originally shared this link (combined statements).
@@ -1957,6 +1971,7 @@ app.post('/api/settle-payment', authenticateUser, async (req, res) => {
     const results = [];
     for (const session of sessions.slice().reverse()) {
       const r = await settleCheckoutSession({ supabase, session });
+      if (r.handled && !r.failed) await retireChangedStatements(supabase, stripe, r.invoiceIds);
       const d = r.detail || {};
       results.push({
         sessionId: session.id,
@@ -2139,7 +2154,8 @@ async function handleStripeWebhook(req, res) {
         try {
           const settled = await settleCheckoutSession({ supabase, session });
           settledInfo = settled;
-          if (settled.failed) dbFailed = true;
+          if (settled.handled && !settled.failed) await retireChangedStatements(supabase, stripe, settled.invoiceIds);
+          if (settled.failed || (session.metadata?.operationKey && !settled.handled)) dbFailed = true;
           // A receipt is owed once per PAYMENT, independent of which delivery (or the
           // app's settle endpoint) recorded it: skip only when one was already sent.
           if (settled.receiptRecorded) alreadySettled = true;
