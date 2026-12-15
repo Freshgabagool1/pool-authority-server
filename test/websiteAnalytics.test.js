@@ -24,15 +24,27 @@ async function main(){
   calls.push(url);if(url.endsWith('/token'))return {ok:true,json:async()=>({access_token:'synthetic-token'})};
   const payload=JSON.parse(init.body);const requests=payload.requests||[payload];
   for(const r of requests){assert.deepEqual(r.dimensionFilter.filter.inListFilter.values,['www.poolauthoritycny.com','poolauthoritycny.com']);assert.equal(r.dateRanges[0].startDate,'6daysAgo');assert(!JSON.stringify(r).includes('userId'));}
-  if(payload.requests){assert.equal(payload.requests.length,4);return {ok:true,json:async()=>({reports:[response([],['sessions','activeUsers','screenPageViews','engagementRate'],[[[],[15,7,30,.7]]]),response(['pagePath'],['screenPageViews','activeUsers']),response(['sessionSource','sessionMedium'],['sessions','activeUsers']),response(['eventName'],['eventCount'])]})};}
+  if(payload.requests){
+   assert.equal(payload.requests.length,4);
+   const acquisition=payload.requests[2];
+   assert.equal(acquisition.limit,'1000');
+   const dims=['sessionSource','sessionMedium','sessionDefaultChannelGroup'];
+   assert.deepEqual(acquisition.dimensions.map(d=>d.name),dims);
+   const rows=Array.from({length:20},(_,i)=>[['site'+i+'.example','referral','Referral'],[2,1]]);
+   rows.push([['bing','organic','Organic Search'],[1,1]]);
+   return {ok:true,json:async()=>({reports:[response([],['sessions','activeUsers','screenPageViews','engagementRate'],[[[],[15,7,30,.7]]]),response(['pagePath'],['screenPageViews','activeUsers']),{...response(dims,['sessions','activeUsers'],rows,{subjectToThresholding:failGeo}),rowCount:failGeo?1024:rows.length},response(['eventName'],['eventCount'])]})};
+  }
   if(payload.dimensions[0].name==='date'){if(failDaily)throw Error('Synthetic date failure');assert.equal(payload.limit,'7');return {ok:true,json:async()=>response(['date'],metricNames,[[['20261201'],[15,7,30]]])};}
   assert.equal(payload.limit,'500');if(failGeo)return {ok:false,json:async()=>({error:'Synthetic location failure'})};
   return {ok:true,json:async()=>({...response(['city','region','country','countryId'],metricNames,[[['Fayetteville','New York','United States','US'],[10,5,20]],[['(not set)','New York','United States','US'],[5,2,10]]],{subjectToThresholding:true}),rowCount:600})};
  };
  const report=createWebsiteAnalytics({env,fetcher,now:()=>time});
  const [a,b]=await Promise.all([report(7),report(7)]);assert.equal(a,b);assert.equal(calls.length,4);assert.equal(a.daily.length,7);assert.equal(a.totals.activeUsers,7);assert.equal(a.locations[0].latitude,fayNY.latitude);assert.equal(a.locations[1].latitude,null);assert(a.locationsTruncated);assert(a.locationQuality.thresholded);
+ assert.equal(a.acquisitionRowCount,21);assert.equal(a.acquisitionTruncated,false);
+ assert.deepEqual(a.acquisition[20],{sessionSource:'bing',sessionMedium:'organic',sessionDefaultChannelGroup:'Organic Search',sessions:1,activeUsers:1});
  await report(7);assert.equal(calls.length,4);
  time+=6*60000;failGeo=true;const partial=await report(7);assert(partial.connected);assert.equal(partial.locationsStatus,'unavailable');assert.equal(partial.locations,null);assert.equal(partial.dailyStatus,'ready');assert.equal(calls.filter(url=>url.endsWith('/token')).length,1);
+ assert.equal(partial.acquisitionTruncated,true);assert.equal(partial.acquisitionQuality.thresholded,true);
  time+=31000;failGeo=false;failDaily=true;const partialDates=await report(7);assert.equal(partialDates.daily,null);assert.equal(partialDates.dailyStatus,'unavailable');assert.equal(partialDates.locationsStatus,'ready');
  await assert.rejects(()=>report(999));
  assert.equal((await createWebsiteAnalytics({env:{}})(7)).connected,false);
