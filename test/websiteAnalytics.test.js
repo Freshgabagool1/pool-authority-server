@@ -23,6 +23,31 @@ async function main(){
  const fetcher=async(url,init)=>{
   calls.push(url);if(url.endsWith('/token'))return {ok:true,json:async()=>({access_token:'synthetic-token'})};
   const payload=JSON.parse(init.body);const requests=payload.requests||[payload];
+  if (requests.length === 2) {
+   const [daily,period]=requests;
+   assert.deepEqual(daily.dimensions,[{name:'date'}]);
+   assert.deepEqual(period.dimensions,[]);
+   assert.equal(daily.keepEmptyRows,true);
+   for(const r of requests) {
+    assert.deepEqual(r.metrics.map(m=>m.name),metricNames);
+    assert.deepEqual(r.dateRanges,[{startDate:'2026-11-26',endDate:'2026-12-02'}]);
+    const [host,options]=r.dimensionFilter.andGroup.expressions;
+    assert.equal(host.filter.fieldName,'hostName');
+    assert.deepEqual(host.filter.inListFilter.values,['www.poolauthoritycny.com','poolauthoritycny.com']);
+    const tuples=options.orGroup.expressions.map(group=>group.andGroup.expressions.map(({filter})=>{
+     assert.equal(filter.stringFilter.matchType,'EXACT');
+     assert.equal(filter.stringFilter.caseSensitive,true);
+     return [filter.fieldName,filter.stringFilter.value];
+    }));
+    assert.deepEqual(tuples.map(t=>Object.fromEntries(t)).sort((a,b)=>a.sessionSource.localeCompare(b.sessionSource)),[
+     {sessionSource:'bing',sessionMedium:'organic',sessionDefaultChannelGroup:'Organic Search'},
+     {sessionSource:'site0.example',sessionMedium:'referral',sessionDefaultChannelGroup:'Referral'}]);
+   }
+   return {ok:true,json:async()=>({reports:[
+     response(['date'],metricNames,[[['20261128'],[2,1,6]],[['20261201'],[1,1,2]]],{subjectToThresholding:true}),
+     response([],metricNames,[[[],[3,1,8]]]),
+   ]})};
+  }
   for(const r of requests){assert.deepEqual(r.dimensionFilter.filter.inListFilter.values,['www.poolauthoritycny.com','poolauthoritycny.com']);assert.equal(r.dateRanges[0].startDate,'6daysAgo');assert(!JSON.stringify(r).includes('userId'));}
   if(payload.requests){
    assert.equal(payload.requests.length,4);
@@ -43,6 +68,19 @@ async function main(){
  assert.equal(a.acquisitionRowCount,21);assert.equal(a.acquisitionTruncated,false);
  assert.deepEqual(a.acquisition[20],{sessionSource:'bing',sessionMedium:'organic',sessionDefaultChannelGroup:'Organic Search',sessions:1,activeUsers:1});
  await report(7);assert.equal(calls.length,4);
+ assert.equal(a.sourceKeys.length,21);
+ const keys=[a.sourceKeys[0],a.sourceKeys[20]];
+ for(const invalid of ['',keys,'all','foo.bar',keys[0]+','+keys[0],Array(101).fill(keys[0]).join(',')]){
+  assert.equal((await report(7,invalid)).invalid,true);
+ }
+ assert.equal((await report(7,'f'.repeat(20))).stale,true);
+ assert.equal(calls.length,4);
+ const [slice,again]=await Promise.all([report(7,keys.join(',')),report(7,keys.slice().reverse().join(','))]);
+ assert.equal(slice,again);assert.equal(calls.length,5);
+ assert.equal(slice.filtered,true);assert.equal(slice.daily.length,7);assert.equal(slice.daily[0].sessions,null);
+ assert.equal(slice.daily[2].sessions,2);assert.equal(slice.daily[5].sessions,1);
+ assert.equal(slice.totals.activeUsers,1);assert.equal(slice.totals.screenPageViews,8);
+ assert.equal(slice.locations,undefined);assert.equal(slice.acquisition,undefined);
  time+=6*60000;failGeo=true;const partial=await report(7);assert(partial.connected);assert.equal(partial.locationsStatus,'unavailable');assert.equal(partial.locations,null);assert.equal(partial.dailyStatus,'ready');assert.equal(calls.filter(url=>url.endsWith('/token')).length,1);
  assert.equal(partial.acquisitionTruncated,true);assert.equal(partial.acquisitionQuality.thresholded,true);
  time+=31000;failGeo=false;failDaily=true;const partialDates=await report(7);assert.equal(partialDates.daily,null);assert.equal(partialDates.dailyStatus,'unavailable');assert.equal(partialDates.locationsStatus,'ready');
